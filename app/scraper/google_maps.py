@@ -1,7 +1,9 @@
 import time
 import random
+import logging
 from playwright.sync_api import sync_playwright
 
+logger = logging.getLogger(__name__)
 
 def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> list:
     """
@@ -25,7 +27,7 @@ def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> li
         page = browser.new_page()
 
         # Navigate to Google Maps
-        print(f"Searching for: {search_query}...")
+        logger.info(f"Searching for: {search_query}...")
         page.goto("https://www.google.com/maps", wait_until="networkidle")
 
         # Handle Cookie Consent (common in EU and other regions)
@@ -46,9 +48,10 @@ def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> li
         try:
             page.wait_for_selector('div[role="feed"]', timeout=10000)
         except Exception:
-            print("Timeout waiting for results feed. Attempting to continue...")
+            logger.warning("Timeout waiting for results feed. Attempting to continue...")
 
         # Scroll and collect results
+        seen_names = set()
         while len(results) < max_results:
             listings = page.query_selector_all('a.hfpxzc')
 
@@ -59,7 +62,7 @@ def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> li
 
                 new_listings = page.query_selector_all('a.hfpxzc')
                 if len(new_listings) == len(listings):
-                    print("Reached end of results or no more results loading.")
+                    logger.info("Reached end of results or no more results loading.")
                     break
                 listings = new_listings
 
@@ -71,6 +74,11 @@ def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> li
                 try:
                     listing.hover()
                     name = listing.get_attribute("aria-label")
+
+                    if name:
+                        if name in seen_names:
+                            continue
+                        seen_names.add(name)
 
                     listing.click()
                     page.wait_for_selector('div.m67qY', timeout=5000)
@@ -101,10 +109,10 @@ def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> li
                         "location": location  # BUG 5 FIX: passed through for DB + AI context
                     })
 
-                    print(f"Collected [{len(results)}]: {name}")
+                    logger.info(f"Collected [{len(results)}]: {name}")
 
                 except Exception as e:
-                    print(f"Error extracting details for a listing: {e}")
+                    logger.error(f"Error extracting details for a listing: {e}")
                     continue
 
             previously_scanned_count = len(listings)
@@ -115,7 +123,8 @@ def scrape_google_maps(keyword: str, location: str, max_results: int = 50) -> li
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     results = scrape_google_maps("restaurants", "Bangalore", 5)
-    print("\n--- Final Results ---")
+    logger.info("\n--- Final Results ---")
     for r in results:
-        print(r)
+        logger.info(r)

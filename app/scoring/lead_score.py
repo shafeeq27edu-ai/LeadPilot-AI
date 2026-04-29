@@ -1,4 +1,7 @@
+import logging
 from app.db.database import get_leads, update_status, update_lead_score
+
+logger = logging.getLogger(__name__)
 
 def calculate_score(lead: dict) -> int:
     """
@@ -74,13 +77,14 @@ def score_leads() -> list:
     return scored_results
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     # Test block
-    print("Starting lead scoring process...")
+    logger.info("Starting lead scoring process...")
     results = score_leads()
     
     if not results:
-        print("No leads found in database to score.")
+        logger.info("No leads found in database to score.")
     else:
-        print(f"Scored {len(results)} leads.")
+        logger.info(f"Scored {len(results)} leads.")
         for r in results[:10]: # Print first 10 for brevity
-            print(f"ID: {r['id']} | Name: {r['name']} | Score: {r['score']} | Priority: {r['priority']}")
+            logger.info(f"ID: {r['id']} | Name: {r['name']} | Score: {r['score']} | Priority: {r['priority']}")

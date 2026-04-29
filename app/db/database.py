@@ -30,6 +30,8 @@ def init_db():
         ''')
         # Add a unique constraint to help with duplicate prevention
         # We can also handle this in Python logic as requested
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_status ON leads (status)')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_name ON leads (name)')
         conn.commit()
 
 def insert_lead(lead: dict) -> None:
@@ -73,9 +75,57 @@ def insert_lead(lead: dict) -> None:
         conn.commit()
 
 def insert_many(leads: list) -> None:
-    """Inserts multiple leads into the database efficiently."""
-    for lead in leads:
-        insert_lead(lead)
+    """Inserts multiple leads into the database efficiently using executemany."""
+    if not leads:
+        return
+
+    with sqlite3.connect(DB_PATH) as conn:
+        cursor = conn.cursor()
+        
+        # Pre-fetch existing names to filter duplicates efficiently
+        names = list(set([l.get("name") for l in leads if l.get("name")]))
+        existing_set = set()
+        
+        if names:
+            placeholders = ','.join(['?'] * len(names))
+            cursor.execute(f"SELECT name, phone, address FROM leads WHERE name IN ({placeholders})", names)
+            for r in cursor.fetchall():
+                existing_set.add((r[0], r[1])) # name, phone
+                existing_set.add((r[0], r[2])) # name, address
+                
+        to_insert = []
+        for lead in leads:
+            name = lead.get("name")
+            phone = lead.get("phone")
+            address = lead.get("address")
+            
+            if (name, phone) in existing_set or (name, address) in existing_set:
+                continue
+                
+            to_insert.append((
+                lead.get("user_id"),
+                name,
+                lead.get("email"),
+                address,
+                phone,
+                lead.get("website"),
+                lead.get("niche"),
+                lead.get("location"),
+                lead.get("score", 0),
+                lead.get("status", "new")
+            ))
+            
+            # Prevent duplicates within the batch
+            existing_set.add((name, phone))
+            existing_set.add((name, address))
+            
+        if to_insert:
+            insert_query = '''
+                INSERT INTO leads (user_id, name, email, address, phone, website, niche, location, score, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            '''
+            cursor.executemany(insert_query, to_insert)
+            conn.commit()
 
 def get_leads(limit: int = 50, status: str = None) -> list:
     """Fetches leads from the database and returns them as a list of dictionaries."""
